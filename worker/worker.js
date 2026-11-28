@@ -623,6 +623,35 @@ async function usernameFromEmail(env, email) {
   return `${base}-${newToken(6).replace(/[^A-Za-z0-9]/g, "").slice(0, 6)}`;
 }
 
+// E-mail every active administrator when someone registers, so the account can be approved quickly.
+async function notifyAdminsOfSignup(env, u) {
+  try {
+    if (!env.RESEND_API_KEY) return;
+    const { results } = await env.DB.prepare("SELECT email FROM users WHERE role = 'admin' AND status = 'approved' AND email IS NOT NULL AND email <> ''").all();
+    const to = [...new Set((results || []).map((r) => String(r.email).trim().toLowerCase()).filter(Boolean))];
+    if (!to.length) return;
+    const row = (k, v) => (v ? `<tr><td style="padding:6px 10px;color:#475569;white-space:nowrap">${k}</td><td style="padding:6px 10px;font-weight:bold">${v}</td></tr>` : "");
+    const html = `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.8;color:#1f2937">
+<div style="background:#115e59;color:#fff;padding:14px 18px;border-radius:10px 10px 0 0;font-size:17px;font-weight:bold">🆕 طلب تسجيل جديد بانتظار الاعتماد</div>
+<div style="border:1px solid #e2e8f0;border-top:none;padding:16px 18px;border-radius:0 0 10px 10px">
+<table style="border-collapse:collapse;font-size:14px">
+${row("الاسم", escapeHtml(u.name))}
+${row("البريد الإلكتروني", `<span dir="ltr">${escapeHtml(u.email)}</span>`)}
+${row("الرقم الوظيفي", `<span dir="ltr">${escapeHtml(u.employeeId)}</span>`)}
+${row("التخصص", u.specialty ? escapeHtml(u.specialty) : "")}
+${row("المسمى الوظيفي", u.jobTitle ? escapeHtml(u.jobTitle) : "")}
+</table>
+<p style="margin:16px 0 6px"><a href="${SITE_URL}" style="background:#0f766e;color:#fff;text-decoration:none;padding:9px 16px;border-radius:8px;display:inline-block">اعتماد الحساب من المنصة</a></p>
+<p style="font-size:12px;color:#64748b">ادخل بحساب المشرف ← تبويب «المستخدمون» ← اعتماد.</p>
+</div></div>`;
+    for (const addr of to) {
+      await sendMail(env, { to: addr, subject: `طلب تسجيل جديد: ${u.name}`, html });
+    }
+  } catch (e) {
+    console.error("signup notify failed", e && e.stack ? e.stack : e); // never block the registration
+  }
+}
+
 async function handleSignup(request, env) {
   await limitOrThrow(env, `signup:${clientIp(request)}`, 5, 3600);
   const body = await readJson(request);
@@ -650,6 +679,7 @@ async function handleSignup(request, env) {
     .bind(username, `${fn} ${ln}`, await hashPassword(env, password), optStr(body.department, 120), optStr(body.specialty, 120), optStr(body.job_title, 60), employeeId, email, hospital)
     .run();
   await audit(env, request, username, "signup");
+  await notifyAdminsOfSignup(env, { name: `${fn} ${ln}`, email, employeeId, specialty: optStr(body.specialty, 120), jobTitle: optStr(body.job_title, 60) });
   return okMsg(
     "تم إرسال طلب التسجيل. يجب أن يوافق المشرف على حسابك قبل تسجيل الدخول.",
     "Your registration was submitted. An administrator must approve your account before you can sign in."
