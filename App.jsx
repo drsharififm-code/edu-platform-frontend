@@ -3194,10 +3194,48 @@ function UsersManagement() {
     }
   }
 
+  const [exportingUsers, setExportingUsers] = useState(false);
+  // Excel list of all users (right-to-left, landscape A4).
+  async function exportUsersXlsx() {
+    setExportingUsers(true);
+    try {
+      const cols = [
+        ["الاسم", (u) => u.name, 28],
+        ["الرقم الوظيفي", (u) => u.employee_id || "-", 14],
+        ["البريد الإلكتروني", (u) => u.email || "-", 32],
+        ["المستشفى", (u) => u.hospital || "-", 30],
+        ["التخصص", (u) => u.specialty || "-", 20],
+        ["المسمى الوظيفي", (u) => u.job_title || "-", 20],
+        ["القسم / الجهة", (u) => u.department || "-", 20],
+        ["الدور", (u) => ROLE_LABELS[u.role] || u.role, 12],
+        ["الحالة", (u) => USER_STATUS_LABELS[u.status] || u.status, 14],
+        ["تاريخ التسجيل", (u) => fmtDate(u.created_at), 16],
+      ];
+      const clean = (v) => String(v ?? "").replace(/[\u200e\u200f]/g, "");
+      const blob = await buildXlsx({
+        sheetName: "المستخدمون",
+        headers: cols.map(([h]) => h),
+        rows: users.map((u) => cols.map(([, f]) => clean(f(u)))),
+        widths: cols.map(([, , w]) => w),
+      });
+      downloadBlob(blob, `المستخدمون_${todayLocal()}.xlsx`);
+    } catch (e) {
+      setError("تعذّر إنشاء ملف Excel. حاول مرة أخرى.");
+    } finally {
+      setExportingUsers(false);
+    }
+  }
+
   if (loading) return <Spinner />;
   return (
     <div>
       <ErrorBox message={error} />
+      <div className="toolbar report-actions users-toolbar">
+        <span className="muted">{users.length} مستخدم</span>
+        <button className="btn btn-small" onClick={exportUsersXlsx} disabled={!users.length || exportingUsers}>
+          {exportingUsers ? "…" : "⬇ تصدير Excel"}
+        </button>
+      </div>
       <div className="table-wrap">
       <table className="data-table">
         <thead>
