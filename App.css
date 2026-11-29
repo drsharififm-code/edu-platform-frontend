@@ -1727,3 +1727,10 @@ tr.risky td { background: #fff1f2; }
   background: #f8fafc;
   font-size: 0.9rem;
 }
+
+/* Users tab: count + Excel export */
+.users-toolbar {
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 10px;
+}
