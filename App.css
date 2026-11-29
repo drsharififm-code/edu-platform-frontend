@@ -1734,3 +1734,35 @@ tr.risky td { background: #fff1f2; }
   gap: 10px;
   margin-bottom: 10px;
 }
+
+/* "New" marker on the most recently uploaded lecture */
+.new-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.6);
+  animation: new-pulse 1.6s ease-out infinite;
+}
+.lecture-card .new-badge {
+  margin-bottom: 6px;
+}
+.lecture-card.is-new {
+  border-color: #fca5a5;
+}
+@keyframes new-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.6); opacity: 1; }
+  60% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); opacity: 0.75; }
+  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-badge { animation: none; }
+}
