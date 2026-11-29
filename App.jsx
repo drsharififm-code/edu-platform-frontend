@@ -2762,11 +2762,13 @@ function LectureCard({
   onApprove,
   onDelete,
   showManage,
+  isNew,
 }) {
   const programName = programs.find((p) => p.id === lecture.program_id)?.name;
   return (
-    <div className="lecture-card">
+    <div className={`lecture-card${isNew ? " is-new" : ""}`}>
       <div className="lecture-card-body" onClick={() => onOpen(lecture)}>
+        {isNew && <span className="new-badge">🆕 جديد</span>}
         <h3>{lecture.title}</h3>
         <div className="meta-row">
           {programName && <Badge tone="info">{programName}</Badge>}
@@ -2822,6 +2824,35 @@ function LectureCard({
 
 /* ---------------- Trainee dashboard ---------------- */
 
+// "New" marker: the most recently uploaded lecture, for 7 days, until this learner opens it.
+const NEW_LECTURE_DAYS = 7;
+function seenKey(username, id) {
+  return `seen_lecture_${username}_${id}`;
+}
+function isSeen(username, id) {
+  try {
+    return localStorage.getItem(seenKey(username, id)) === "1";
+  } catch (e) {
+    return false;
+  }
+}
+function markSeen(username, id) {
+  try {
+    localStorage.setItem(seenKey(username, id), "1");
+  } catch (e) {
+    /* storage unavailable */
+  }
+}
+function newestLectureId(lectures, username) {
+  let best = null;
+  for (const l of lectures) {
+    const t = parseDbDate(l.created_at)?.getTime() || 0;
+    if (!best || t > best.t) best = { id: l.id, t };
+  }
+  if (!best || !best.t || Date.now() - best.t > NEW_LECTURE_DAYS * 86400000) return null;
+  return isSeen(username, best.id) ? null : best.id;
+}
+
 function TraineeDashboard({ user }) {
   const [view, setView] = useState("lectures");
   const [showSchedule, setShowSchedule] = useState(false);
@@ -2850,6 +2881,13 @@ function TraineeDashboard({ user }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  const openLecture = (l) => {
+    markSeen(user.username, l.id);
+    setSelected(l);
+  };
+  const newId = newestLectureId(lectures, user.username);
+  const newLecture = newId ? lectures.find((l) => l.id === newId) : null;
 
   if (selected)
     return (
@@ -2928,6 +2966,7 @@ function TraineeDashboard({ user }) {
                       {p.description && <span className="program-row-desc">{p.description}</span>}
                     </span>
                     <span className="program-row-meta">
+                      {newLecture && newLecture.program_id === p.id && <span className="new-badge">🆕 جديد</span>}
                       <span className="program-row-count">{tr(`${count} محاضرة`, `${count} lecture${count === 1 ? "" : "s"}`)}</span>
                       <span className="program-row-arrow" aria-hidden="true">‹</span>
                     </span>
@@ -2967,7 +3006,7 @@ function TraineeDashboard({ user }) {
           )}
           <div className="lecture-grid">
             {programLectures.map((l) => (
-              <LectureCard key={l.id} lecture={l} programs={programs} onOpen={setSelected} />
+              <LectureCard key={l.id} lecture={l} programs={programs} onOpen={openLecture} isNew={l.id === newId} />
             ))}
           </div>
         </>
