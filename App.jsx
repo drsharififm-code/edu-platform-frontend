@@ -3,6 +3,7 @@ import { api, setToken, getToken, API_BASE } from "./api.js";
 import { getLang, setLang, dateLocale } from "./i18n.js";
 import { SlidePlayer, VOICE_OPTIONS, defaultNarration, normalizeVoice, lectureAudioStatus } from "./slides.jsx";
 import { extractPdfSlides } from "./pdfdeck.js";
+import { buildXlsx, downloadBlob } from "./xlsx.js";
 import { tr, Turnstile, turnstileEnabled, PasswordRules, passwordOk, MfaStep, CertificateCard, VerifyPage, CertificatesPortal, AuditLog, safeHref } from "./secure.jsx";
 
 const PROGRAM_LOGO =
@@ -3701,23 +3702,31 @@ function AttendanceReport() {
     ],
   ];
 
-  function exportCsv() {
-    const esc = (v) =>
-      `"${String(v ?? "").replace(/[\u200e\u200f]/g, "").replace(/"/g, '""')}"`;
-    const lines = [columns.map(([h]) => esc(h)).join(",")];
-    rows.forEach((r) => lines.push(columns.map(([, f]) => esc(f(r))).join(",")));
-    const blob = new Blob(["\ufeff" + lines.join("\n")], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    const range = from || to ? `_${from || "..."}_${to || "..."}` : "";
-    a.download = `تقرير_المتابعة${range}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+  const [exporting, setExporting] = useState(false);
+  // Real Excel file: all 11 columns, right-to-left, landscape A4 page.
+  async function exportXlsx() {
+    setExporting(true);
+    try {
+      const clean = (v) => String(v ?? "").replace(/[\u200e\u200f]/g, "");
+      const blob = await buildXlsx({
+        sheetName: "تقرير المتابعة",
+        headers: columns.map(([h]) => h),
+        rows: rows.map((r) =>
+          columns.map(([h, f]) => {
+            const v = f(r);
+            if (h === "مدة المشاهدة (دقيقة)" && v !== "" && v != null && !isNaN(Number(v))) return Number(v);
+            return clean(v);
+          }),
+        ),
+        widths: [34, 26, 14, 30, 18, 14, 20, 20, 14, 18, 18],
+      });
+      const range = from || to ? `_${from || "..."}_${to || "..."}` : "";
+      downloadBlob(blob, `تقرير_المتابعة${range}.xlsx`);
+    } catch (e) {
+      setError("تعذّر إنشاء ملف Excel. حاول مرة أخرى.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -3751,10 +3760,10 @@ function AttendanceReport() {
           </span>
           <button
             className="btn btn-small"
-            onClick={exportCsv}
-            disabled={!rows.length}
+            onClick={exportXlsx}
+            disabled={!rows.length || exporting}
           >
-            ⬇ تصدير CSV
+            {exporting ? "…" : "⬇ تصدير Excel"}
           </button>
         </div>
       </div>
