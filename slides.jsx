@@ -285,7 +285,7 @@ function speakWithBrowser(text, onEnd, voiceId) {
 }
 
 // Renders one page of the lecture PDF exactly as designed (fits the container width).
-function PdfSlideView({ loader, index, total, fit }) {
+function PdfSlideView({ loader, index, total, fit, onFail }) {
   const holderRef = useRef(null);
   const canvasRef = useRef(null);
   const [doc, setDoc] = useState(null);
@@ -304,7 +304,11 @@ function PdfSlideView({ loader, index, total, fit }) {
         if (alive) setDoc(d);
         else closePdf(d);
       })
-      .catch(() => alive && setError("تعذّر تحميل ملف المحاضرة (PDF). حدّث الصفحة وحاول مرة أخرى."));
+      .catch((e) => {
+        if (!alive) return;
+        setError("تعذّر تحميل ملف المحاضرة (PDF). حدّث الصفحة وحاول مرة أخرى.");
+        onFail && onFail(e);
+      });
     return () => {
       alive = false;
       if (loaded) closePdf(loaded);
@@ -410,6 +414,7 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
   const pendingSecondsRef = useRef(0);
   const tokenRef = useRef(0); // invalidates stale "ended" callbacks
   const [heard, setHeard] = useState(() => new Set());
+  const [pdfFailed, setPdfFailed] = useState(false); // PDF could not be shown on this device → text slides
   const playerRef = useRef(null);
   const [fullscreen, setFullscreen] = useState(false); // native or CSS (iPhone has no Fullscreen API for pages)
   const heardRef = useRef(heard);
@@ -656,14 +661,14 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
   const rtl = isArabic(slide.title + slide.bullets.join(" "));
   const progress = ((index + 1) / slides.length) * 100;
 
-  const isPdf = deck?.kind === "pdf" && !!pdfLoader;
+  const isPdf = deck?.kind === "pdf" && !!pdfLoader && !pdfFailed;
   const missing = slides.map((_, i) => i).filter((i) => !heard.has(i));
 
   return (
     <div ref={playerRef} className={`slide-player${fullscreen ? " is-fullscreen" : ""}`}>
       <div className="slide-stage-wrap">
       {isPdf ? (
-        <PdfSlideView loader={pdfLoader} index={index} total={slides.length} fit={!!fullscreen} />
+        <PdfSlideView loader={pdfLoader} index={index} total={slides.length} fit={!!fullscreen} onFail={() => setPdfFailed(true)} />
       ) : (
       <div className="slide-stage">
         <div className={`slide-card ${rtl ? "rtl" : "ltr"}`} dir={rtl ? "rtl" : "ltr"}>
@@ -728,6 +733,12 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
         <p className="hint slide-heard">
           {audioOn ? "🎧 استمعت إلى" : "👁 شاهدت"} {heard.size} من {slides.length} شريحة (
           {Math.round((heard.size / slides.length) * 100)}٪)
+        </p>
+      )}
+      {pdfFailed && (
+        <p className="hint warn-text">
+          ⚠️ تعذّر عرض تصميم الشرائح على هذا الجهاز، فتُعرض نصوص الشرائح بدلاً منه ويمكنك إكمال المحاضرة والاختبار بشكل طبيعي.
+          للعرض الكامل حدّث نظام الجهاز (iOS / macOS) إلى أحدث إصدار، أو افتح المنصة من Google Chrome على الكمبيوتر.
         </p>
       )}
       {audioOn === false && (

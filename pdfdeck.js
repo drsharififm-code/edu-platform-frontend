@@ -1,5 +1,6 @@
 // Lecture slides uploaded as PDF (saved from PowerPoint) are shown exactly as designed.
 // pdf.js is loaded on demand from the jsDelivr CDN (allowed in the site's CSP).
+// The "legacy" build is used: it also works on older Safari (iPhone/Mac not on the latest system).
 const PDFJS_VERSION = "6.2.108";
 
 function pdfjsBase() {
@@ -11,9 +12,9 @@ let libPromise = null;
 export function loadPdfjs() {
   if (!libPromise) {
     const base = pdfjsBase();
-    libPromise = import(/* @vite-ignore */ `${base}build/pdf.min.mjs`)
+    libPromise = import(/* @vite-ignore */ `${base}legacy/build/pdf.min.mjs`)
       .then((lib) => {
-        lib.GlobalWorkerOptions.workerSrc = `${base}build/pdf.worker.min.mjs`;
+        lib.GlobalWorkerOptions.workerSrc = `${base}legacy/build/pdf.worker.min.mjs`;
         return lib;
       })
       .catch((e) => {
