@@ -1535,14 +1535,28 @@ async function handleSlideProgress(request, env) {
   const total = safeParse(lecture.slides_json, null)?.slides?.length || 0;
   if (idx >= total) return err(400, "slide_invalid");
   await env.DB.prepare("INSERT OR IGNORE INTO lecture_views (lecture_id, username) VALUES (?, ?)").bind(lecture.id, caller.username).run();
-  const row = await env.DB.prepare("SELECT slides_heard FROM lecture_views WHERE lecture_id = ? AND username = ?").bind(lecture.id, caller.username).first();
-  const heard = new Set(safeParse(row?.slides_heard, []));
-  heard.add(idx);
-  const list = [...heard].filter((n) => Number.isInteger(n) && n < total).sort((a, b) => a - b);
-  await env.DB.prepare("UPDATE lecture_views SET slides_heard = ?, last_viewed_at = datetime('now') WHERE lecture_id = ? AND username = ?")
-    .bind(JSON.stringify(list), lecture.id, caller.username)
+  // Atomic add (two quick requests can never overwrite each other's slide).
+  await env.DB.prepare(
+    `UPDATE lecture_views SET slides_heard = (
+       SELECT json_group_array(v) FROM (
+         SELECT DISTINCT CAST(value AS INTEGER) AS v FROM json_each(CASE WHEN json_valid(slides_heard) THEN slides_heard ELSE '[]' END)
+         UNION SELECT CAST(? AS INTEGER) ORDER BY 1)
+     ), last_viewed_at = datetime('now') WHERE lecture_id = ? AND username = ?`
+  )
+    .bind(idx, lecture.id, caller.username)
     .run();
+  const row = await env.DB.prepare("SELECT slides_heard FROM lecture_views WHERE lecture_id = ? AND username = ?").bind(lecture.id, caller.username).first();
+  const list = [...new Set(safeParse(row?.slides_heard, []))].filter((n) => Number.isInteger(n) && n < total).sort((a, b) => a - b);
   return ok({ heard: list.length, total, percent: total ? Math.round((list.length / total) * 100) : 0 });
+}
+// Slides this learner already listened to (any device / earlier visit), so the player can resume.
+async function handleSlideProgressGet(request, env) {
+  const caller = await requireUser(request, env);
+  const lecture = await lectureForCaller(env, caller, new URL(request.url).searchParams.get("lecture_id"));
+  const total = safeParse(lecture.slides_json, null)?.slides?.length || 0;
+  const row = await env.DB.prepare("SELECT slides_heard FROM lecture_views WHERE lecture_id = ? AND username = ?").bind(lecture.id, caller.username).first();
+  const heard = [...new Set(safeParse(row?.slides_heard, []))].filter((n) => Number.isInteger(n) && n >= 0 && n < total).sort((a, b) => a - b);
+  return ok({ heard, total });
 }
 
 // Server-side check that the trainee completed the lecture content before the post-test.
@@ -2518,6 +2532,7 @@ const ROUTES = {
   "POST /api/lectures/view": handleLectureView,
   "POST /api/lectures/heartbeat": handleLectureHeartbeat,
   "POST /api/lectures/slide-progress": handleSlideProgress,
+  "GET /api/lectures/slide-progress": handleSlideProgressGet,
   "GET /api/quizzes": handleQuizzesGet,
   "POST /api/quizzes": handleQuizzesCreate,
   "POST /api/quizzes/delete": handleQuizDelete,
