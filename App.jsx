@@ -3656,7 +3656,7 @@ function LectureAudioSwitch() {
           value={String(secs)}
           disabled={busy || on === null}
           onChange={(e) => changeSecs(e.target.value)}
-          style={{ background: "#14532d", color: "#fff", border: "1px solid #14532d", borderRadius: 8, padding: "6px 12px", fontWeight: 600, cursor: "pointer" }}
+          style={{ background: "var(--primary, #0f766e)", color: "#fff", border: "1px solid var(--primary, #0f766e)", borderRadius: 8, padding: "6px 12px", fontWeight: 600, cursor: "pointer" }}
         >
           <option value="auto">{on ? "متوافق مع القراءة الصوتية" : "تلقائي حسب طول نص الشريحة"}</option>
           {SLIDE_SECONDS_CHOICES.map((n) => (
