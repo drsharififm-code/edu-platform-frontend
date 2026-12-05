@@ -374,14 +374,27 @@ function PdfSlideView({ loader, index, total, fit, onFail }) {
 
 // Whether lecture narration is switched on by the admin (cached for the session; muted if unknown).
 let audioStatusPromise = null;
+let slideSecondsValue = "auto";
+// How long each slide stays on screen: "auto" (narration / reading time) or a fixed number of seconds (admin setting).
+export const SLIDE_SECONDS_CHOICES = [5, 7, 10, 15, 30];
+export function normalizeSlideSeconds(v) {
+  const n = Number(v);
+  return SLIDE_SECONDS_CHOICES.includes(n) ? n : "auto";
+}
 export function lectureAudioStatus(refresh = false) {
   if (!audioStatusPromise || refresh) {
     audioStatusPromise = api
       .ttsStatus()
-      .then((d) => d.lecture_audio === true)
+      .then((d) => {
+        slideSecondsValue = normalizeSlideSeconds(d.slide_seconds);
+        return d.lecture_audio === true;
+      })
       .catch(() => false);
   }
   return audioStatusPromise;
+}
+export function lectureSlideSeconds(refresh = false) {
+  return lectureAudioStatus(refresh).then(() => slideSecondsValue);
 }
 
 // Silent mode: each slide stays on screen for a reading time based on its text.
@@ -398,8 +411,12 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [mode, setMode] = useState("ai"); // ai | browser
   const [audioOn, setAudioOn] = useState(null); // null while checking
+  const [slideSeconds, setSlideSeconds] = useState("auto");
+  const [showIntro, setShowIntro] = useState(!!trackTime); // instructions before a trainee starts
+  const audioEndRef = useRef(null);
   useEffect(() => {
     let alive = true;
+    lectureSlideSeconds().then((s) => alive && setSlideSeconds(s));
     lectureAudioStatus().then((on) => alive && setAudioOn(on));
     return () => {
       alive = false;
@@ -539,6 +556,7 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
         });
         const merged = new Set([...heardRef.current, ...saved]);
         if (merged.size >= slides.length) {
+          setShowIntro(false);
           onComplete && onComplete();
         } else if (!resumedRef.current && !playingRef.current && indexRef.current === 0) {
           // start where the learner stopped: the first slide not yet listened to
@@ -563,15 +581,22 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
       setError("");
       const text = slides[i]?.narration || defaultNarration(slides[i] || {});
       const token = ++tokenRef.current;
+      const fixedMs = slideSeconds === "auto" ? 0 : slideSeconds * 1000;
+      const startedAt = Date.now();
+      // With a fixed speed the slide stays at least that long (narration is never cut off).
       const onEnd = () => {
-        if (token === tokenRef.current) handleSlideEnded();
+        if (token !== tokenRef.current) return;
+        const wait = fixedMs - (Date.now() - startedAt);
+        if (wait > 50) setTimeout(() => token === tokenRef.current && handleSlideEnded(), wait);
+        else handleSlideEnded();
       };
+      audioEndRef.current = onEnd;
       if (!audioOn) {
-        setTimeout(onEnd, readingMs(text));
+        setTimeout(onEnd, fixedMs || readingMs(text));
         return;
       }
       if (!text.trim()) {
-        setTimeout(onEnd, 1500);
+        setTimeout(onEnd, fixedMs || 1500);
         return;
       }
       if (mode === "browser") {
@@ -611,7 +636,7 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
         setLoadingAudio(false);
       }
     },
-    [slides, mode, voice, getAudioUrl, handleSlideEnded, audioOn],
+    [slides, mode, voice, getAudioUrl, handleSlideEnded, audioOn, slideSeconds],
   );
 
   // When index changes while playing, narrate the new slide
@@ -810,12 +835,46 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
         </p>
       )}
       {audioOn === false && (
-        <p className="hint">🔇 الصوت متوقف حالياً — تنتقل الشرائح تلقائياً بعد مدة القراءة، ويمكنك التنقل بينها يدوياً.</p>
+        <p className="hint">
+          🔇 الصوت متوقف حالياً — تنتقل الشرائح تلقائياً{" "}
+          {slideSeconds === "auto" ? "بعد مدة القراءة" : `كل ${slideSeconds} ${slideSeconds <= 10 ? "ثوانٍ" : "ثانية"}`}.
+        </p>
       )}
       {audioOn && mode === "browser" && (
         <p className="hint">يتم استخدام صوت المتصفح حالياً لأن خدمة الصوت الاحترافي (Google) غير مفعّلة بعد.</p>
       )}
       {error && <div className="error-box">{error}</div>}
+      {showIntro && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+        >
+          <div
+            dir="rtl"
+            style={{ background: "#fff", color: "#1f2937", borderRadius: 14, maxWidth: 480, width: "100%", padding: "20px 22px", boxShadow: "0 12px 40px rgba(0,0,0,0.3)", textAlign: "right", lineHeight: 1.9, maxHeight: "90vh", overflowY: "auto" }}
+          >
+            <h3 style={{ marginTop: 0, color: "#14532d" }}>📋 تعليمات قبل بدء المحاضرة</h3>
+            <ol style={{ paddingInlineStart: 22, margin: "0 0 16px" }}>
+              <li>اسمح للمحاضرة بتقليب الشرائح <b>تلقائياً</b>، ولا تتخطَّ الشرائح يدوياً.</li>
+              <li>بعد اكتمال جميع الشرائح يُفتح لك <b>الاختبار البعدي</b>.</li>
+              <li>بعد الاختبار يظهر <b>تقييم المدرب</b>.</li>
+              <li>بعد التقييم تصدر لك <b>شهادة الحضور</b>.</li>
+            </ol>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: "100%" }}
+              onClick={() => {
+                setShowIntro(false);
+                if (!playingRef.current) togglePlay();
+              }}
+            >
+              فهمت، ابدأ المحاضرة ▶
+            </button>
+          </div>
+        </div>
+      )}
       {trackTime && heard.size > 0 && missing.length > 0 && !playing && (
         <div className="feedback-locked">
           ⚠️ لم تكتمل المحاضرة بعد: بقيت {missing.length} شريحة لم {audioOn ? "تستمع إليها" : "تُعرض"} كاملة
@@ -840,7 +899,7 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
           ✔ أنهيت العرض
         </button>
       )}
-      <audio ref={audioRef} onEnded={() => handleSlideEnded()} preload="auto" />
+      <audio ref={audioRef} onEnded={() => (audioEndRef.current ? audioEndRef.current() : handleSlideEnded())} preload="auto" />
     </div>
   );
 }
