@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { api, setToken, getToken, API_BASE } from "./api.js";
 import { getLang, setLang, dateLocale } from "./i18n.js";
-import { SlidePlayer, VOICE_OPTIONS, defaultNarration, normalizeVoice, lectureAudioStatus } from "./slides.jsx";
+import { SlidePlayer, VOICE_OPTIONS, defaultNarration, normalizeVoice, lectureAudioStatus, lectureSlideSeconds, normalizeSlideSeconds, SLIDE_SECONDS_CHOICES } from "./slides.jsx";
 import { extractPdfSlides } from "./pdfdeck.js";
 import { buildXlsx, downloadBlob } from "./xlsx.js";
 import { tr, Turnstile, turnstileEnabled, PasswordRules, passwordOk, MfaStep, CertificateCard, VerifyPage, CertificatesPortal, AuditLog, safeHref } from "./secure.jsx";
@@ -3608,10 +3608,12 @@ function ProgramsManagement() {
 // Admin switch: lecture narration on/off (the voice system stays installed).
 function LectureAudioSwitch() {
   const [on, setOn] = useState(null);
+  const [secs, setSecs] = useState("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     lectureAudioStatus(true).then(setOn);
+    lectureSlideSeconds().then(setSecs);
   }, []);
   async function toggle() {
     setBusy(true);
@@ -3626,14 +3628,39 @@ function LectureAudioSwitch() {
       setBusy(false);
     }
   }
+  // Slide speed: "auto" follows the narration (or reading time when muted), else fixed seconds per slide.
+  async function changeSecs(value) {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.setAdminSettings({ slide_seconds: value });
+      setSecs(normalizeSlideSeconds(res.slide_seconds));
+      lectureAudioStatus(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <div className="audio-switch">
+    <div className="audio-switch" style={{ flexWrap: "wrap", gap: 10 }}>
       <span>
         {on === null ? "…" : on ? "🔊 صوت المحاضرات: مفعّل" : "🔇 صوت المحاضرات: متوقف"}
       </span>
       <button type="button" className={`btn btn-small ${on ? "" : "btn-primary"}`} disabled={busy || on === null} onClick={toggle}>
         {busy ? "…" : on ? "إيقاف الصوت" : "تفعيل الصوت"}
       </button>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <span>⏱ سرعة تقليب الشرائح:</span>
+        <select value={String(secs)} disabled={busy || on === null} onChange={(e) => changeSecs(e.target.value)}>
+          <option value="auto">{on ? "متوافق مع القراءة الصوتية" : "تلقائي حسب طول نص الشريحة"}</option>
+          {SLIDE_SECONDS_CHOICES.map((n) => (
+            <option key={n} value={String(n)}>
+              كل {n} {n <= 10 ? "ثوانٍ" : "ثانية"}
+            </option>
+          ))}
+        </select>
+      </label>
       {error && <span className="error-text">{error}</span>}
     </div>
   );
