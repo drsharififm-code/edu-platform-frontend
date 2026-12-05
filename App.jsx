@@ -3652,7 +3652,12 @@ function LectureAudioSwitch() {
       </button>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
         <span>⏱ سرعة تقليب الشرائح:</span>
-        <select value={String(secs)} disabled={busy || on === null} onChange={(e) => changeSecs(e.target.value)}>
+        <select
+          value={String(secs)}
+          disabled={busy || on === null}
+          onChange={(e) => changeSecs(e.target.value)}
+          style={{ background: "#14532d", color: "#fff", border: "1px solid #14532d", borderRadius: 8, padding: "6px 12px", fontWeight: 600, cursor: "pointer" }}
+        >
           <option value="auto">{on ? "متوافق مع القراءة الصوتية" : "تلقائي حسب طول نص الشريحة"}</option>
           {SLIDE_SECONDS_CHOICES.map((n) => (
             <option key={n} value={String(n)}>
