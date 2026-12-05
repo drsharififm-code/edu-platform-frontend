@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import JSZip from "jszip";
-import { api } from "./api.js";
+import { api, getToken, API_BASE } from "./api.js";
 import { openPdf, closePdf } from "./pdfdeck.js";
 
 export const VOICE_OPTIONS = [
@@ -480,15 +480,34 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
       next.add(i);
       return next;
     });
-    if (trackTime && lectureId) api.slideProgress(lectureId, i).catch(() => {});
+    if (trackTime && lectureId) {
+      // Saved on the server; one retry if the network drops for a moment.
+      api.slideProgress(lectureId, i).catch(() => setTimeout(() => api.slideProgress(lectureId, i).catch(() => {}), 2500));
+    }
     // The lecture counts as completed only when every slide was listened to.
     const isNew = !heardRef.current.has(i);
     const all = heardRef.current.size + (isNew ? 1 : 0) >= slides.length;
+    const firstMissing = () => {
+      for (let k = 0; k < slides.length; k++) if (k !== i && !heardRef.current.has(k)) return k;
+      return -1;
+    };
     if (all && (isNew || i === slides.length - 1)) {
       playingRef.current = false;
       setPlaying(false);
       setFinished(true);
       onComplete && onComplete();
+    } else if (trackTime) {
+      // Continue with the next slide not yet listened to (after this one, then from the start).
+      let m = -1;
+      for (let k = i + 1; k < slides.length; k++) if (!heardRef.current.has(k)) { m = k; break; }
+      if (m < 0) m = firstMissing();
+      if (m >= 0) {
+        setIndex(m);
+      } else {
+        playingRef.current = false;
+        setPlaying(false);
+        setFinished(true);
+      }
     } else if (i < slides.length - 1) {
       setIndex(i + 1);
       // playback continues via effect below
@@ -498,6 +517,46 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
       setFinished(true);
     }
   }, [slides.length, onComplete, trackTime, lectureId]);
+
+  // Resume: slides already listened to (saved on the server, any device / earlier visit) count too.
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (!trackTime || !lectureId || !slides.length) return undefined;
+    let alive = true;
+    fetch(`${API_BASE}/api/lectures/slide-progress?lecture_id=${encodeURIComponent(lectureId)}`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive || !d || !Array.isArray(d.heard)) return;
+        const saved = d.heard.filter((n) => Number.isInteger(n) && n >= 0 && n < slides.length);
+        if (!saved.length) return;
+        setHeard((prev) => {
+          const next = new Set(prev);
+          saved.forEach((n) => next.add(n));
+          heardRef.current = next;
+          return next;
+        });
+        const merged = new Set([...heardRef.current, ...saved]);
+        if (merged.size >= slides.length) {
+          onComplete && onComplete();
+        } else if (!resumedRef.current && !playingRef.current && indexRef.current === 0) {
+          // start where the learner stopped: the first slide not yet listened to
+          for (let k = 0; k < slides.length; k++) {
+            if (!merged.has(k)) {
+              setIndex(k);
+              break;
+            }
+          }
+        }
+        resumedRef.current = true;
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackTime, lectureId, slides.length]);
 
   const playSlide = useCallback(
     async (i) => {
@@ -576,7 +635,16 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
       playingRef.current = true;
       setPlaying(true);
       setFinished(false);
-      playSlide(index);
+      // Learner on a slide already listened to while others are missing → continue from the next missing slide.
+      let start = index;
+      if (trackTime && heardRef.current.has(index) && heardRef.current.size < slides.length) {
+        const order = [...Array(slides.length).keys()];
+        const after = order.find((k) => k > index && !heardRef.current.has(k));
+        const before = order.find((k) => !heardRef.current.has(k));
+        start = after ?? before ?? index;
+      }
+      if (start !== index) setIndex(start); // the index effect starts the narration
+      else playSlide(index);
     }
   }
 
@@ -748,9 +816,11 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
         <p className="hint">يتم استخدام صوت المتصفح حالياً لأن خدمة الصوت الاحترافي (Google) غير مفعّلة بعد.</p>
       )}
       {error && <div className="error-box">{error}</div>}
-      {trackTime && finished && missing.length > 0 && (
+      {trackTime && heard.size > 0 && missing.length > 0 && !playing && (
         <div className="feedback-locked">
-          ⚠️ لم تكتمل المحاضرة بعد: بقيت {missing.length} شريحة لم {audioOn ? "تستمع إليها" : "تُعرض"} كاملة. يُفتح الاختبار البعدي بعد إكمال جميع الشرائح.{" "}
+          ⚠️ لم تكتمل المحاضرة بعد: بقيت {missing.length} شريحة لم {audioOn ? "تستمع إليها" : "تُعرض"} كاملة
+          {missing.length <= 15 ? ` (رقم ${missing.map((m) => m + 1).join("، ")})` : ""}. يُفتح الاختبار البعدي بعد إكمال جميع
+          الشرائح، واضغط «تشغيل» ليُكمل العرض الشرائح المتبقية تلقائياً.{" "}
           <button className="btn btn-small" onClick={() => goTo(missing[0])}>
             الانتقال إلى الشريحة {missing[0] + 1}
           </button>
