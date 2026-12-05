@@ -2389,6 +2389,8 @@ async function getSetting(env, key, fallback) {
   return row ? row.value : fallback;
 }
 // Lecture narration is muted until the admin turns it on (the voice system itself stays in place).
+// Slide speed: "auto" = follow the narration (or reading time when muted), else fixed seconds per slide.
+const SLIDE_SECONDS = ["auto", "5", "7", "10", "15", "30"];
 async function lectureAudioOn(env) {
   return (await getSetting(env, "lecture_audio", "off")) === "on";
 }
@@ -2402,12 +2404,19 @@ async function handleAdminSettings(request, env) {
       .run();
     await audit(env, request, caller.username, "lecture_audio", body.lecture_audio ? "on" : "off");
   }
-  return ok({ lecture_audio: await lectureAudioOn(env) });
+  if (body.slide_seconds !== undefined && SLIDE_SECONDS.includes(String(body.slide_seconds))) {
+    await getSetting(env, "slide_seconds", "auto");
+    await env.DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('slide_seconds', ?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+      .bind(String(body.slide_seconds))
+      .run();
+    await audit(env, request, caller.username, "slide_seconds", String(body.slide_seconds));
+  }
+  return ok({ lecture_audio: await lectureAudioOn(env), slide_seconds: await getSetting(env, "slide_seconds", "auto") });
 }
 
 async function handleTtsStatus(env) {
   const provider = ttsProvider(env);
-  return ok({ lecture_audio: await lectureAudioOn(env), enabled: !!provider, provider, tier: provider === "google" ? (env.GOOGLE_TTS_TIER === "chirp" ? "chirp" : "wavenet") : null, voices: TTS_VOICES });
+  return ok({ lecture_audio: await lectureAudioOn(env), slide_seconds: await getSetting(env, "slide_seconds", "auto"), enabled: !!provider, provider, tier: provider === "google" ? (env.GOOGLE_TTS_TIER === "chirp" ? "chirp" : "wavenet") : null, voices: TTS_VOICES });
 }
 
 /* ---------------- backups (monthly cron + manual download) ---------------- */
