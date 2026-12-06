@@ -414,6 +414,14 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
   const [slideSeconds, setSlideSeconds] = useState("auto");
   const [showIntro, setShowIntro] = useState(!!trackTime); // instructions before a trainee starts
   const audioEndRef = useRef(null);
+  const showIntroRef = useRef(showIntro);
+  useEffect(() => {
+    showIntroRef.current = showIntro;
+  }, [showIntro]);
+  // The instructions stay on screen until the trainee presses «فهمت» (also if trackTime arrives late).
+  useEffect(() => {
+    if (trackTime) setShowIntro(true);
+  }, [trackTime]);
   useEffect(() => {
     let alive = true;
     lectureSlideSeconds().then((s) => alive && setSlideSeconds(s));
@@ -556,7 +564,6 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
         });
         const merged = new Set([...heardRef.current, ...saved]);
         if (merged.size >= slides.length) {
-          setShowIntro(false);
           onComplete && onComplete();
         } else if (!resumedRef.current && !playingRef.current && indexRef.current === 0) {
           // start where the learner stopped: the first slide not yet listened to
@@ -740,6 +747,7 @@ export function SlidePlayer({ deck, lectureId, trackTime, onComplete, pdfLoader 
   useEffect(() => {
     function onKey(e) {
       if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+      if (showIntroRef.current) return; // instructions are open
       // RTL: left arrow = next, right arrow = previous
       if (e.key === "ArrowLeft") goTo(indexRef.current + 1);
       if (e.key === "ArrowRight") goTo(indexRef.current - 1);
